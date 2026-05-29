@@ -116,9 +116,19 @@ bool NativeBridgeLoad(const char *game_data_dir, int api_level, void *data, size
     sleep(5);
 
     auto libart = dlopen("libart.so", RTLD_NOW);
+    if (!libart) {
+        LOGE("dlopen libart.so failed");
+        munmap(data, length);
+        return false;
+    }
     auto JNI_GetCreatedJavaVMs = (jint (*)(JavaVM **, jsize, jsize *)) dlsym(libart,
                                                                              "JNI_GetCreatedJavaVMs");
     LOGI("JNI_GetCreatedJavaVMs %p", JNI_GetCreatedJavaVMs);
+    if (!JNI_GetCreatedJavaVMs) {
+        LOGE("JNI_GetCreatedJavaVMs not found");
+        munmap(data, length);
+        return false;
+    }
     JavaVM *vms_buf[1];
     JavaVM *vms;
     jsize num_vms;
@@ -127,12 +137,14 @@ bool NativeBridgeLoad(const char *game_data_dir, int api_level, void *data, size
         vms = vms_buf[0];
     } else {
         LOGE("GetCreatedJavaVMs error");
+        munmap(data, length);
         return false;
     }
 
     auto lib_dir = GetLibDir(vms);
     if (lib_dir.empty()) {
         LOGE("GetLibDir error");
+        munmap(data, length);
         return false;
     }
     if (lib_dir.find("/lib/x86") != std::string::npos) {
@@ -177,12 +189,18 @@ bool NativeBridgeLoad(const char *game_data_dir, int api_level, void *data, size
                                                                                   "JNI_OnLoad",
                                                                                   nullptr, 0);
                 LOGI("JNI_OnLoad %p", init);
-                init(vms, (void *) game_data_dir);
-                return true;
+                if (init) {
+                    init(vms, (void *) game_data_dir);
+                    close(fd);
+                    return true;
+                }
+                LOGE("JNI_OnLoad trampoline not found");
             }
             close(fd);
+            return false;
         }
     }
+    munmap(data, length);
     return false;
 }
 

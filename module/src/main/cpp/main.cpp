@@ -69,6 +69,7 @@ private:
                 close(fd);
             } else {
                 LOGW("Unable to open arm file");
+                enable_hack = false;
             }
 #endif
         } else {
